@@ -4,8 +4,9 @@ import com.abdo.log.Appuser.AppUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -52,34 +53,46 @@ public class RefreshTokenService {
         return new IssuedRefreshToken(raw, entity);
     }
 
-    @Transactional(noRollbackFor = IllegalStateException.class)
+    @Transactional(noRollbackFor = {IllegalStateException.class, IllegalArgumentException.class})
     public IssuedRefreshToken rotate(String rawRefreshToken) {
         String hash = sha256(rawRefreshToken);
-        RefreshToken existing = repository.findByTokenHash(hash)
+        RefreshToken existing = repository.findByTokenHashWithUser(hash)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid refresh token"));
 
-        // Reuse detection: لو توكن ملغي اتبعت تاني، اقفل كل جلسات اليوزر
+        AppUser user = existing.getUser();
+        if (!user.isEnabled()) {
+            throw new DisabledException("Account is disabled");
+        }
+        if (!user.isAccountNonLocked()) {
+            throw new LockedException("Account is locked");
+        }
+
         if (existing.isRevoked()) {
-            revokeAllInNewTx(existing.getUser());
+            revokeAllActive(user);
             throw new IllegalStateException("Refresh token reuse detected; all sessions revoked");
         }
 
         if (existing.getExpiresAt().isBefore(Instant.now())) {
+            repository.claim(existing.getId());
             existing.setRevoked(true);
-            repository.save(existing);
             throw new IllegalArgumentException("Refresh token expired");
         }
 
-        IssuedRefreshToken next = issue(existing.getUser());
+        int claimed = repository.claim(existing.getId());
+        if (claimed != 1) {
+            revokeAllActive(user);
+            throw new IllegalStateException("Refresh token reuse or concurrent rotation detected");
+        }
+
         existing.setRevoked(true);
+        IssuedRefreshToken next = issue(user);
         existing.setReplacedByHash(next.entity().getTokenHash());
         repository.save(existing);
 
         return next;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void revokeAllInNewTx(AppUser user) {
+    private void revokeAllActive(AppUser user) {
         int revokedCount = repository.revokeAllActiveByUser(user);
         log.warn("Revoked {} active refresh tokens for user {}", revokedCount, user.getId());
     }
@@ -96,7 +109,7 @@ public class RefreshTokenService {
 
     @Transactional
     public void revokeAll(AppUser user) {
-        repository.revokeAllActiveByUser(user);
+        revokeAllActive(user);
     }
 
     private String generateRawToken() {
