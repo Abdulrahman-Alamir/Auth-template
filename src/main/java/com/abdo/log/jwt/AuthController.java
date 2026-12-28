@@ -6,6 +6,7 @@ import com.abdo.log.tokens.RefreshTokenService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -36,15 +37,22 @@ public class AuthController {
     }
 
     public record RegisterRequest(
-            @NotBlank String name,
-            @NotBlank String username,
-            @NotBlank @Email String email,
+            @NotBlank @Size(max = 255) String name,
+            @NotBlank @Size(max = 255) String username,
+            @NotBlank @Email @Size(max = 255) String email,
             @NotBlank String password
     ) {}
 
     @PostMapping("/register")
     public ResponseEntity<TokenPairResponse> register(@Valid @RequestBody RegisterRequest request) {
-        AppUser user = appUserService.register(request);
+        AppUser user = appUserService.register(
+                new AppUserService.RegisterCommand(
+                        request.name(),
+                        request.username(),
+                        request.email(),
+                        request.password()
+                )
+        );
         String accessToken = jwtService.generateAccessToken(user);
         RefreshTokenService.IssuedRefreshToken refreshToken = refreshTokenService.issue(user);
 
