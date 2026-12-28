@@ -3,6 +3,8 @@ package com.abdo.log.config;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -36,7 +38,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({BadCredentialsException.class, AuthenticationException.class})
     public ProblemDetail handleAuthFailure(AuthenticationException ex) {
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Invalid credentials");
+        String detail = switch (ex) {
+            case LockedException ignored -> "Account is locked";
+            case DisabledException ignored -> "Account is disabled";
+            default -> "Invalid credentials";
+        };
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, detail);
         pd.setTitle("Unauthorized");
         pd.setType(URI.create("urn:problem:unauthorized"));
         pd.setProperty("timestamp", Instant.now());
@@ -45,7 +52,6 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ProblemDetail handleIllegalArgument(IllegalArgumentException ex) {
-        // يغطي Invalid / expired refresh token
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, ex.getMessage());
         pd.setTitle("Invalid Token");
         pd.setType(URI.create("urn:problem:invalid-token"));
@@ -55,11 +61,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalStateException.class)
     public ProblemDetail handleIllegalState(IllegalStateException ex) {
-        // يغطي refresh token reuse detection أو تعارض تسجيل إيميل
-        HttpStatus status = ex.getMessage() != null && ex.getMessage().toLowerCase().contains("reuse")
-                ? HttpStatus.CONFLICT
-                : HttpStatus.CONFLICT;
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(status, ex.getMessage());
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         pd.setTitle("Conflict");
         pd.setType(URI.create("urn:problem:conflict"));
         pd.setProperty("timestamp", Instant.now());
