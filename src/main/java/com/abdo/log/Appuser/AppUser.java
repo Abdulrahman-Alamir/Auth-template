@@ -1,7 +1,4 @@
 package com.abdo.log.Appuser;
-import jakarta.persistence.SequenceGenerator;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.Id;
 
 import jakarta.persistence.*;
 import lombok.*;
@@ -15,37 +12,63 @@ import java.util.Collections;
 
 @Getter
 @Setter
-@EqualsAndHashCode
+@EqualsAndHashCode(onlyExplicitlyIncluded = true)
 @NoArgsConstructor
 @Entity
+@Table(
+        name = "app_user",
+        uniqueConstraints = {
+                @UniqueConstraint(name = "uq_app_user_email", columnNames = "email")
+        }
+)
 public class AppUser implements UserDetails {
 
-
     @Id
-   @GeneratedValue(strategy = GenerationType.IDENTITY)
-
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @EqualsAndHashCode.Include
     private Long id;
+
+    @Column(nullable = false)
     private String name;
+
+    @Column(nullable = false)
     private String username;
+
+    @Column(nullable = false, unique = true, length = 255)
     private String email;
+
+    @Column(nullable = false)
     private String password;
+
     @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private AppUserRole appUserRole;
-    private Boolean locked;
-    private Boolean enable;
 
+    @Column(nullable = false)
+    private Boolean locked = false;
 
-    public AppUser(Long id, String name, String username, String email, String password, AppUserRole appUserRole, Boolean locked, Boolean enable) {
+    @Column(nullable = false)
+    private Boolean enable = false;
+
+    public AppUser(
+            Long id,
+            String name,
+            String username,
+            String email,
+            String password,
+            AppUserRole appUserRole,
+            Boolean locked,
+            Boolean enable
+    ) {
         this.id = id;
         this.name = name;
         this.username = username;
         this.email = email;
         this.password = password;
         this.appUserRole = appUserRole;
-        this.locked = locked;
-        this.enable = enable;
+        this.locked = locked != null ? locked : false;
+        this.enable = enable != null ? enable : false;
     }
-
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
@@ -72,6 +95,7 @@ public class AppUser implements UserDetails {
     public boolean isAccountNonExpired() {
         return true;
     }
+
     @Override
     public boolean isAccountNonLocked() {
         return !Boolean.TRUE.equals(locked);
