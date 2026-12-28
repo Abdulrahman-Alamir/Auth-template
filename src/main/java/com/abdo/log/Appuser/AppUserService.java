@@ -1,7 +1,7 @@
 package com.abdo.log.Appuser;
 
-import com.abdo.log.jwt.AuthController;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -9,6 +9,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -27,9 +28,16 @@ public class AppUserService implements UserDetailsService {
         this.passwordEncoder = passwordEncoder;
     }
 
+    public record RegisterCommand(
+            String name,
+            String username,
+            String email,
+            String password
+    ) {}
+
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
-        String normalizedEmail = email.trim().toLowerCase();
+        String normalizedEmail = normalizeEmail(email);
         return appRepository.findByEmail(normalizedEmail)
                 .orElseThrow(() -> new UsernameNotFoundException(
                         String.format(USER_NOT_FOUND, normalizedEmail)
@@ -37,14 +45,12 @@ public class AppUserService implements UserDetailsService {
     }
 
     @Transactional
-    public AppUser register(AuthController.RegisterRequest request) {
-        String email = request.email().trim().toLowerCase();
-
+    public AppUser register(RegisterCommand command) {
         AppUser user = new AppUser();
-        user.setName(request.name().trim());
-        user.setUsername(request.username().trim());
-        user.setEmail(email);
-        user.setPassword(request.password());
+        user.setName(command.name().trim());
+        user.setUsername(command.username() == null ? null : command.username().trim());
+        user.setEmail(normalizeEmail(command.email()));
+        user.setPassword(command.password());
         user.setAppUserRole(AppUserRole.USER);
         user.setEnable(true);
         user.setLocked(false);
@@ -54,12 +60,13 @@ public class AppUserService implements UserDetailsService {
 
     @Transactional
     public AppUser signUpUser(AppUser appUser) {
-        String normalizedEmail = appUser.getEmail().trim().toLowerCase();
+        String normalizedEmail = normalizeEmail(appUser.getEmail());
         appUser.setEmail(normalizedEmail);
 
         if (appRepository.findByEmail(normalizedEmail).isPresent()) {
             throw new IllegalStateException("Email already registered");
         }
+
         appUser.setPassword(passwordEncoder.encode(appUser.getPassword()));
         if (appUser.getUsername() == null || appUser.getUsername().isBlank()) {
             appUser.setUsername(normalizedEmail);
@@ -73,12 +80,17 @@ public class AppUserService implements UserDetailsService {
         if (appUser.getEnable() == null) {
             appUser.setEnable(true);
         }
-        return appRepository.save(appUser);
+
+        try {
+            return appRepository.saveAndFlush(appUser);
+        } catch (DataIntegrityViolationException ex) {
+            throw new IllegalStateException("Email already registered", ex);
+        }
     }
 
     @Transactional
     public AppUser getOrCreateOAuthUser(String email, String name) {
-        String normalizedEmail = email.trim().toLowerCase();
+        String normalizedEmail = normalizeEmail(email);
         return appRepository.findByEmail(normalizedEmail)
                 .orElseGet(() -> {
                     AppUser newUser = new AppUser();
@@ -89,7 +101,16 @@ public class AppUserService implements UserDetailsService {
                     newUser.setAppUserRole(AppUserRole.USER);
                     newUser.setLocked(false);
                     newUser.setEnable(true);
-                    return appRepository.save(newUser);
+                    try {
+                        return appRepository.saveAndFlush(newUser);
+                    } catch (DataIntegrityViolationException ex) {
+                        return appRepository.findByEmail(normalizedEmail)
+                                .orElseThrow(() -> ex);
+                    }
                 });
+    }
+
+    private String normalizeEmail(String email) {
+        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
     }
 }
