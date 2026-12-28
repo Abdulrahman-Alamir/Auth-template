@@ -68,8 +68,11 @@ public class RefreshTokenService {
         }
 
         if (existing.isRevoked()) {
-            revokeAllActive(user);
-            throw new IllegalStateException("Refresh token reuse detected; all sessions revoked");
+            if (existing.getReplacedByHash() != null) {
+                revokeAllActive(user);
+                throw new IllegalStateException("Refresh token reuse detected; all sessions revoked");
+            }
+            throw new IllegalArgumentException("Invalid refresh token");
         }
 
         if (existing.getExpiresAt().isBefore(Instant.now())) {
@@ -99,12 +102,8 @@ public class RefreshTokenService {
 
     @Transactional
     public void revoke(String rawRefreshToken) {
-        repository.findByTokenHash(sha256(rawRefreshToken)).ifPresent(token -> {
-            if (!token.isRevoked()) {
-                token.setRevoked(true);
-                repository.save(token);
-            }
-        });
+        repository.findByTokenHash(sha256(rawRefreshToken))
+                .ifPresent(token -> repository.claim(token.getId()));
     }
 
     @Transactional
