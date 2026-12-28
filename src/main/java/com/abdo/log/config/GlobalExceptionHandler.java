@@ -4,8 +4,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.authentication.DisabledException;
-import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -39,12 +37,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({BadCredentialsException.class, AuthenticationException.class})
     public ProblemDetail handleAuthFailure(AuthenticationException ex) {
-        String detail = switch (ex) {
-            case LockedException ignored -> "Account is locked";
-            case DisabledException ignored -> "Account is disabled";
-            default -> "Invalid credentials";
-        };
-        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, detail);
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         pd.setTitle("Unauthorized");
         pd.setType(URI.create("urn:problem:unauthorized"));
         pd.setProperty("timestamp", Instant.now());
